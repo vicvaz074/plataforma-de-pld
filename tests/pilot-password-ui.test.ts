@@ -49,37 +49,37 @@ test("account, activation and optional initial-password inputs share opaque pass
   assert.equal(inputAttributes("components/pilot/admin-dashboard.tsx", "admin-initial-password").required, undefined)
 })
 
-test("actual profile handler validates 11–128 before API and preserves submitted characters", async () => {
-  for (const length of [10, 11, 128, 129]) {
+test("actual profile handler validates 9–128 before API and preserves submitted characters", async () => {
+  for (const length of [8, 9, 10, 11, 128, 129]) {
     const value = " ".repeat(length)
     const calls: unknown[] = []
     const change = namedHandler("app/profile/page.tsx", "change", { ...policy, newPassword: value, confirmation: value, currentPassword: "test-current", setError: () => {}, setSuccess: () => {}, setBusy: () => {}, setCurrentPassword: () => {}, setNewPassword: () => {}, setConfirmation: () => {}, refresh: async () => {}, jsonRequest: (_method: string, body: unknown) => body, pilotApi: async (path: string, body: unknown) => { calls.push([path, body]) } })
     await change({ preventDefault() {} })
-    assert.equal(calls.length, length >= 11 && length <= 128 ? 1 : 0)
+    assert.equal(calls.length, length >= 9 && length <= 128 ? 1 : 0)
     if (calls.length) assert.equal((calls[0] as [string, { newPassword: string }])[1].newPassword, value)
   }
 })
 
 test("actual activation handler uses the same limits without altering bootstrap authorization", async () => {
-  for (const length of [10, 11, 128, 129]) {
+  for (const length of [8, 9, 10, 11, 128, 129]) {
     const calls: Array<{ path: string; input: { headers: { Authorization: string }; body: string } }> = []
     const value = "x".repeat(length)
     const activate = namedHandler("app/setup/page.tsx", "activate", { ...policy, password: value, confirmation: value, token: "fictitious-setup-token", email: "qa@example.test", name: "QA", setError: () => {}, setBusy: () => {}, setPassword: () => {}, setConfirmation: () => {}, setToken: () => {}, setDone: () => {}, pilotApi: async (path: string, input: typeof calls[number]["input"]) => { calls.push({ path, input }) } })
     await activate({ preventDefault() {} })
-    assert.equal(calls.length, isValidPasswordLength(value) ? 1 : 0)
+    assert.equal(calls.length, length >= 9 && length <= 128 ? 1 : 0)
     if (calls.length) { assert.equal(calls[0].path, "/bootstrap"); assert.equal(calls[0].input.headers.Authorization, "Bearer fictitious-setup-token"); assert.equal(JSON.parse(calls[0].input.body).password, value) }
   }
 })
 
 test("actual admin submit omits an empty password and never duplicates a chosen one in success state", async () => {
-  for (const length of [0, 10, 11, 128, 129]) {
+  for (const length of [0, 8, 9, 10, 11, 128, 129]) {
     const value = "x".repeat(length)
     const calls: Array<{ body: Record<string, unknown>; refreshActor: boolean }> = []
     const credentials: unknown[] = []
     const cleared: string[] = []
     const submit = namedHandler("components/pilot/admin-dashboard.tsx", "submit", { ...policy, initialPassword: value, dialog: "user", busy: false, organizationId: "org-qa", name: "QA User", email: "qa@example.test", rfc: "", role: "viewer", companyIds: ["company-qa"], setError: () => {}, setInitialPassword: (next: string) => cleared.push(next), setDialog: () => {}, setCredential: (next: unknown) => credentials.push(next), mutate: async (_path: string, _method: string, body: Record<string, unknown>, refreshActor: boolean) => { calls.push({ body, refreshActor }); return value ? { initialPasswordSet: true } : { temporaryPassword: "t".repeat(20) } } })
     await submit({ preventDefault() {} })
-    const accepted = length === 0 || isValidPasswordLength(value)
+    const accepted = length === 0 || (length >= 9 && length <= 128)
     assert.equal(calls.length, accepted ? 1 : 0)
     if (!accepted) continue
     assert.equal(calls[0].refreshActor, false, "Do not remount the one-time dialog")
@@ -100,7 +100,7 @@ test("actual admin submit omits an empty password and never duplicates a chosen 
 test("actual admin API success clears transient password before loading and never refreshes the actor for user creation", async () => {
   const events: string[] = []
   const mutate = namedHandler("components/pilot/admin-dashboard.tsx", "mutate", { setBusy: () => {}, setError: () => {}, setInitialPassword: (value: string) => { assert.equal(value, ""); events.push("clear") }, pilotApi: async () => { events.push("api"); return { initialPasswordSet: true } }, jsonRequest: (_method: string, body: unknown) => body, load: async () => { events.push("load") }, refreshSession: async () => { events.push("refresh") } })
-  await mutate("/users", "POST", { initialPassword: "x".repeat(11) }, false)
+  await mutate("/users", "POST", { initialPassword: "x".repeat(9) }, false)
   assert.deepEqual(events, ["api", "clear", "load"])
   const opened: string[] = []
   const open = namedHandler("components/pilot/admin-dashboard.tsx", "open", { useCallback: (handler: unknown) => handler, setError: () => {}, setName: () => {}, setEmail: () => {}, setRfc: () => {}, setInitialPassword: (value: string) => opened.push(value), setCompanyIds: () => {}, setRole: () => {}, setDialog: () => {} })

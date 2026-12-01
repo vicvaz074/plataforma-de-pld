@@ -31,24 +31,24 @@ function adminHarness(membershipRole?: string) {
   return { create, writes }
 }
 
-test("Password policy: 11–128 opaque characters, including whitespace", () => {
-  assert.equal(PASSWORD_MIN_LENGTH, 11)
+test("Password policy: 9–128 opaque characters, including whitespace", () => {
+  assert.equal(PASSWORD_MIN_LENGTH, 9)
   assert.equal(PASSWORD_MAX_LENGTH, 128)
-  for (const value of ["x".repeat(10), "x".repeat(129), "", 12345678901, null, undefined, {}, []]) assert.equal(isValidPasswordLength(value), false)
-  for (const value of ["x".repeat(11), "x".repeat(128), " T3st-Pass "]) assert.equal(isValidPasswordLength(value), true)
+  for (const value of ["x".repeat(8), "x".repeat(129), "", 12345678901, null, undefined, {}, []]) assert.equal(isValidPasswordLength(value), false)
+  for (const value of ["x".repeat(9), "x".repeat(10), "x".repeat(11), "x".repeat(128), " Qa7!xYz "]) assert.equal(isValidPasswordLength(value), true)
 })
 
 test("Admin rejects invalid chosen passwords before writing accounts or audit", async () => {
-  for (const value of ["x".repeat(10), "x".repeat(129), null, 12345678901, {}, []]) {
+  for (const value of ["x".repeat(8), "x".repeat(129), null, 12345678901, {}, []]) {
     const harness = adminHarness()
     await assert.rejects(harness.create({ initialPassword: value }), (error: unknown) => error instanceof ApiError && error.status === 400 && error.code === "INVALID_PASSWORD_LENGTH")
     assert.deepEqual(harness.writes, [])
   }
 })
 
-test("Admin chosen 11-character password is hashed unchanged, never echoed or audited", async () => {
-  const harness = adminHarness(), password = " T3st-Pass "
-  assert.equal(password.length, 11)
+test("Admin chosen 9-character password is hashed unchanged, never echoed or audited", async () => {
+  const harness = adminHarness(), password = " Qa7!xYz "
+  assert.equal(password.length, 9)
   const response = await harness.create({ initialPassword: password })
   assert.equal(response?.status, 201)
   const result = await response!.json() as Record<string, any>
