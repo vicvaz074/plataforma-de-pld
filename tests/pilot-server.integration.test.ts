@@ -47,9 +47,12 @@ test("Worker real: cuentas, sesiones, aislamiento por empresa, conflictos y vers
     }
     assert.equal((await request("/api/v1/session")).status,401)
     assert.equal((await request("/api/v1/bootstrap","POST",{email:"other@example.test",name:"Other",password:"test-password-only-2026"},"","Bearer "+token)).status,403)
-    assert.equal((await request("/api/v1/bootstrap","POST",{email:"supreme@example.test",name:"Supreme Test",password:"test-password-only-2026"},"","Bearer "+token)).status,201)
+    const ownerPassword="QaBoot9!x"
+    assert.equal(ownerPassword.length,9)
+    assert.equal((await request("/api/v1/bootstrap","POST",{email:"supreme@example.test",name:"Supreme Test",password:"x".repeat(8)},"","Bearer "+token)).status,400)
+    assert.equal((await request("/api/v1/bootstrap","POST",{email:"supreme@example.test",name:"Supreme Test",password:ownerPassword},"","Bearer "+token)).status,201)
     assert.equal((await request("/api/v1/bootstrap","POST",{},"","Bearer "+token)).status,409)
-    let supreme=await login("supreme@example.test","test-password-only-2026")
+    let supreme=await login("supreme@example.test",ownerPassword)
     const session=await parse(await request("/api/v1/session","GET",undefined,supreme));assert.equal(session.data.user.platformRole,"superadmin")
     // A freshly activated owner has global rights but no company context yet.
     // Onboarding must use these APIs, never fabricate memberships or grants.
@@ -85,19 +88,25 @@ test("Worker real: cuentas, sesiones, aislamiento por empresa, conflictos y vers
     assert.equal(archivedCompany.status,409);assert.equal(archivedCompany.data.code,"COMPANY_ARCHIVED")
     assert.equal((await request(`/api/v1/companies/${companyB.id}`,"PATCH",{status:"active"},supreme)).status,200)
     const accountBase={organizationId:orgA.id,name:"Contraseña elegida ficticia",email:"chosen-password@example.test",role:"viewer",companyIds:[companyA.id]}
-    for(const initialPassword of ["x".repeat(10),"x".repeat(129),null,12345678901,{}]){
+    for(const initialPassword of ["x".repeat(8),"x".repeat(129),null,12345678901,{}]){
       const rejected=await parse(await request("/api/v1/users","POST",{...accountBase,initialPassword},supreme))
       assert.equal(rejected.status,400);assert.equal(rejected.data.code,"INVALID_PASSWORD_LENGTH")
       assert.equal(await db.prepare("SELECT id FROM user WHERE email=?").bind(accountBase.email).first(),null,"Invalid credentials cannot leave a partial account")
     }
-    const chosenPassword=" T3st-Pass ",chosen=await parse(await request("/api/v1/users","POST",{...accountBase,initialPassword:chosenPassword},supreme))
-    assert.equal(chosenPassword.length,11);assert.equal(chosen.status,201,JSON.stringify(chosen.data));assert.equal(chosen.data.initialPasswordSet,true);assert.equal("temporaryPassword" in chosen.data,false);assert.equal(JSON.stringify(chosen.data).includes(chosenPassword),false)
+    const chosenPassword=" Qa7!xYz ",chosen=await parse(await request("/api/v1/users","POST",{...accountBase,initialPassword:chosenPassword},supreme))
+    assert.equal(chosenPassword.length,9);assert.equal(chosen.status,201,JSON.stringify(chosen.data));assert.equal(chosen.data.initialPasswordSet,true);assert.equal("temporaryPassword" in chosen.data,false);assert.equal(JSON.stringify(chosen.data).includes(chosenPassword),false)
     const chosenHash=await db.prepare("SELECT password FROM account WHERE userId=? AND providerId='credential'").bind(chosen.data.user.id).first<{password:string}>()
     assert.ok(chosenHash);assert.notEqual(chosenHash.password,chosenPassword);assert.equal(await verifyPassword({hash:chosenHash.password,password:chosenPassword}),true);assert.equal(await verifyPassword({hash:chosenHash.password,password:chosenPassword.trim()}),false)
     const chosenSession=await login(accountBase.email,chosenPassword)
     assert.equal((await request(`/api/v1/companies/${companyA.id}/snapshot`,"GET",undefined,chosenSession)).status,403,"A selected initial password still requires first-login change")
-    const elevenCharacterChange=await parse(await request("/api/auth/change-password","POST",{currentPassword:chosenPassword,newPassword:"QAtest2026!",revokeOtherSessions:true},chosenSession))
-    assert.equal(elevenCharacterChange.status,200,JSON.stringify(elevenCharacterChange.data))
+    const shortChange=await request("/api/auth/change-password","POST",{currentPassword:chosenPassword,newPassword:"x".repeat(8),revokeOtherSessions:true},chosenSession)
+    assert.equal(shortChange.status,400)
+    const newPassword="QaNew9!ab"
+    assert.equal(newPassword.length,9)
+    const changedAtMinimum=await parse(await request("/api/auth/change-password","POST",{currentPassword:chosenPassword,newPassword,revokeOtherSessions:true},chosenSession))
+    assert.equal(changedAtMinimum.status,200,JSON.stringify(changedAtMinimum.data))
+    const changedSession=await login(accountBase.email,newPassword)
+    assert.equal((await parse(await request("/api/v1/session","GET",undefined,changedSession))).data.user.requiresPasswordChange,false)
     const passwordAudit=await db.prepare("SELECT details FROM pld_audit WHERE entityId=?").bind(chosen.data.user.id).all()
     assert.equal(JSON.stringify(passwordAudit.results).includes(chosenPassword),false);assert.equal(JSON.stringify(passwordAudit.results).includes(chosenHash.password),false)
     const created=await parse(await request("/api/v1/users","POST",{organizationId:orgA.id,name:"Captura A",email:"capture@example.test",role:"capture",companyIds:[companyA.id]},supreme))
@@ -371,7 +380,7 @@ test("Worker real: cuentas, sesiones, aislamiento por empresa, conflictos y vers
     assert.equal((await request(`/api/v1/organizations/${orgA.id}`,"PATCH",{mfaEnabled:true},capture2)).status,403)
     assert.equal((await request(`/api/v1/organizations/${orgA.id}`,"PATCH",{mfaEnabled:true},supreme)).status,200)
     assert.equal((await request("/api/v1/admin","GET",undefined,supreme)).status,403,"The owner must also enroll when activating MFA")
-    const supremeMfa=await parse(await request("/api/auth/two-factor/enable","POST",{password:"test-password-only-2026"},supreme));assert.equal(supremeMfa.status,200,JSON.stringify(supremeMfa.data))
+    const supremeMfa=await parse(await request("/api/auth/two-factor/enable","POST",{password:ownerPassword},supreme));assert.equal(supremeMfa.status,200,JSON.stringify(supremeMfa.data))
     const supremeVerified=await request("/api/auth/two-factor/verify-totp","POST",{code:totp(new URL(supremeMfa.data.totpURI).searchParams.get("secret")!)},supreme);assert.equal(supremeVerified.status,200,JSON.stringify(await supremeVerified.clone().json()));supreme=cookies(supremeVerified,supreme)
     assert.equal((await request("/api/v1/admin","GET",undefined,supreme)).status,200)
     assert.equal((await request(`/api/v1/companies/${companyA.id}/snapshot`,"GET",undefined,capture2)).status,401,"Changing MFA policy revokes earlier sessions")
